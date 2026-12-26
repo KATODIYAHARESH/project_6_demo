@@ -88,6 +88,16 @@ def build_model(oidc_token: Optional[str] = None):
     config = resolve_llm_config(oidc_token)
     if config is None:
         return None
+    base_url = config["base_url"] or ""
+    if "generativelanguage.googleapis.com" in base_url:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        return ChatGoogleGenerativeAI(
+            model=config["model"].removeprefix("models/"),
+            google_api_key=config["api_key"],
+            timeout=90,
+            max_retries=1,
+        )
     from langchain_openai import ChatOpenAI
 
     return ChatOpenAI(
