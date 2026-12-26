@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<!--
+  Chain of Thought — LangChain agent frontend.
+  Self-contained copy of static/index.html + styles.css + script.js for static previews.
+  With the FastAPI backend running (uvicorn app:app --reload) this page talks to POST /api/agent/run
+  and streams the agent's trace; without it, it shows a clearly labelled offline simulation.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chain of Thought — LangChain Agent</title>
+  <meta name="description" content="A LangChain agent that decides when to calculate, when to search the web and when to answer directly — with every reasoning step shown.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231E1E24'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%238DB9F0'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    /* Palette: lavender #E9E8F8 (background) · blue #8DB9F0 (primary) · peach #F5B69E (accents / errors)
+       charcoal #1E1E24 (text) · white #FFFFFF (cards) */
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --lavender: #E9E8F8; --blue: #8DB9F0; --blue-hover: #7AA8E6; --blue-deep: #5B8DD6;
+      --peach: #F5B69E; --peach-deep: #D9876A; --peach-tint: #FCEDE6;
+      --ink: #1E1E24; --ink-2: #4B4B57; --ink-3: #7B7B89; --line: #D8D7EB; --white: #FFFFFF;
+      --font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --shadow: 0 1px 0 rgba(30, 30, 36, 0.04), 0 10px 28px -18px rgba(30, 30, 36, 0.28);
+    }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--lavender); color: var(--ink); font-family: var(--font-sans); font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+    body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(90% 45% at 50% -5%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 70%); }
+    .wrap { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
+    .hidden { display: none !important; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    code { font-family: var(--font-mono); font-size: 0.9em; }
+
+    .banner { width: min(1180px, calc(100% - 48px)); margin: 20px auto 0; padding: 14px 18px; background: var(--peach-tint); border: 1px solid var(--peach); border-left: 5px solid var(--peach); border-radius: 12px; font-size: 14.5px; line-height: 1.55; color: var(--ink); }
+    .banner code { background: rgba(255, 255, 255, 0.7); padding: 1px 6px; border-radius: 4px; }
+
+    .site-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 52px 0 30px; border-bottom: 1px solid var(--line); margin-bottom: 30px; }
+    .eyebrow { margin: 0 0 14px; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+    h1 { margin: 0 0 14px; font-family: var(--font-serif); font-weight: 500; font-size: clamp(42px, 5.2vw, 60px); line-height: 1; letter-spacing: -0.015em; font-variation-settings: "opsz" 72; }
+    .lede { margin: 0; max-width: 60ch; font-family: var(--font-serif); font-size: 19px; line-height: 1.5; color: var(--ink-2); }
+    .status { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding: 8px 10px 8px 12px; background: var(--white); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); flex-shrink: 0; }
+    .dot--live { background: var(--blue-deep); box-shadow: 0 0 0 3px rgba(141, 185, 240, 0.4); }
+    .dot--warn { background: var(--peach-deep); box-shadow: 0 0 0 3px rgba(245, 182, 158, 0.45); }
+    .dot--checking { animation: pulse 1s ease-in-out infinite; }
+    .model-badge { font-family: var(--font-mono); font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--lavender); color: var(--ink-2); }
+
+    .prompt-bar { background: var(--white); border: 1px solid var(--line); border-radius: 16px; padding: 12px 12px 12px 20px; box-shadow: var(--shadow); transition: border-color 0.2s, box-shadow 0.2s; }
+    .prompt-bar:focus-within { border-color: var(--blue-deep); box-shadow: 0 0 0 4px rgba(141, 185, 240, 0.3), var(--shadow); }
+    .prompt-bar textarea { display: block; width: 100%; min-height: 52px; max-height: 200px; padding: 8px 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font-family: var(--font-sans); font-size: 17px; line-height: 1.5; }
+    .prompt-bar textarea::placeholder { color: var(--ink-3); }
+    .prompt-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; }
+    .hint { font-size: 12.5px; color: var(--ink-3); }
+    .prompt-buttons { display: flex; gap: 8px; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 10px; padding: 12px 18px; cursor: pointer; font-family: var(--font-sans); font-size: 14px; font-weight: 600; line-height: 1; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s; }
+    .btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .btn svg { width: 16px; height: 16px; }
+    .btn--primary { background: var(--blue); color: var(--ink); }
+    .btn--primary:hover { background: var(--blue-hover); }
+    .btn--primary:active { transform: translateY(1px); }
+    .btn--ghost { background: transparent; color: var(--ink-2); border: 1px solid var(--line); }
+    .btn--ghost:hover { border-color: var(--ink); color: var(--ink); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+
+    .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 26px; }
+    .examples__label { margin-right: 4px; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+    .chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; background: var(--white); border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font-family: var(--font-sans); font-size: 13.5px; font-weight: 500; cursor: pointer; transition: border-color 0.15s, transform 0.1s; }
+    .chip:hover { border-color: var(--ink); }
+    .chip:active { transform: translateY(1px); }
+    .chip:disabled { opacity: 0.6; cursor: default; }
+    .chip__tag { font-family: var(--font-mono); font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--lavender); color: var(--ink-2); }
+    .chip__tag--blue { background: var(--blue); color: var(--ink); }
+    .chip__tag--peach { background: var(--peach); color: var(--ink); }
+    .chip__tag--ink { background: var(--ink); color: var(--white); }
+
+    .grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 24px; align-items: start; }
+    .panel { background: var(--white); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+    .panel__head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 20px 24px 0; }
+    .panel__title { margin: 0; font-family: var(--font-serif); font-weight: 500; font-size: 24px; letter-spacing: -0.01em; line-height: 1.2; }
+    .panel__meta { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--ink-3); text-align: right; }
+    .badge { font-family: var(--font-mono); font-size: 11.5px; padding: 3px 8px; border-radius: 6px; background: var(--lavender); color: var(--ink-2); }
+    .badge--peach { background: var(--peach); color: var(--ink); }
+
+    .answer-body { min-height: 200px; padding: 18px 24px 28px; font-family: var(--font-serif); font-size: 18px; line-height: 1.65; }
+    .answer-body p { margin: 0 0 12px; }
+    .answer-body > :last-child { margin-bottom: 0; }
+    .answer-body h3 { margin: 10px 0 6px; font-size: 20px; font-weight: 600; }
+    .answer-body ul, .answer-body ol { margin: 0 0 12px; padding-left: 22px; }
+    .answer-body li { margin: 4px 0; }
+    .answer-body a { color: var(--blue-deep); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .answer-body code { font-size: 14px; background: var(--lavender); padding: 2px 6px; border-radius: 4px; }
+    .answer-body--empty { color: var(--ink-3); font-style: italic; }
+    .answer-body--empty strong { font-weight: 500; font-style: normal; color: var(--ink-2); }
+    .reveal { animation: rise 0.45s ease-out both; }
+    .error-box { margin: 0 0 16px; padding: 14px 16px; background: var(--peach-tint); border: 1px solid var(--peach); border-left: 5px solid var(--peach); border-radius: 10px; font-family: var(--font-sans); font-size: 14.5px; line-height: 1.55; font-style: normal; color: var(--ink); overflow-wrap: anywhere; }
+    .error-box b { font-weight: 600; }
+
+    .trace-panel .panel__head { padding-bottom: 14px; }
+    .progress { position: relative; height: 3px; overflow: hidden; }
+    .progress--on { background: var(--lavender); }
+    .progress--on .progress__bar { position: absolute; inset: 0; background: var(--blue); animation: slide 1.2s ease-in-out infinite; }
+    .trace-list { list-style: none; margin: 0; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 20px; }
+    .trace-list:empty { display: none; }
+    .step { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; animation: rise 0.35s ease-out both; }
+    .step:not(:last-child)::before { content: ""; position: absolute; left: 17px; top: 38px; bottom: -20px; width: 2px; background: var(--line); }
+    .step__num { position: relative; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid var(--ink); border-radius: 50%; background: var(--white); font-size: 14px; font-weight: 600; line-height: 1; transition: background 0.25s, color 0.25s; }
+    .step--running .step__num { background: var(--blue); animation: pulse 1.1s ease-in-out infinite; }
+    .step--done .step__num { background: var(--blue); }
+    .step--error .step__num { background: var(--peach); }
+    .step--direct .step__num { background: var(--ink); color: var(--white); }
+    .step__card { padding: 14px 16px; background: var(--white); border: 1px solid var(--line); border-radius: 12px; transition: border-color 0.2s; }
+    .step--running .step__card { border-color: var(--blue-deep); }
+    .step--error .step__card { border-color: var(--peach); background: #FFFCFA; }
+    .step__head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+    .step__tool { font-family: var(--font-mono); font-size: 15px; font-weight: 600; }
+    .step__status { margin-left: auto; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+    .step--running .step__status::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
+    .step__why { margin: 0 0 12px; font-family: var(--font-serif); font-size: 15.5px; font-style: italic; line-height: 1.5; color: var(--ink-2); }
+    .step__label { display: block; margin-bottom: 4px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+    .step__label--inline { display: inline; margin: 0 8px 0 0; font-style: normal; }
+    .step__field + .step__field { margin-top: 10px; }
+    .step__code { margin: 0; padding: 10px 12px; background: var(--lavender); border-radius: 8px; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .step--error .step__code--output { background: var(--peach-tint); }
+    .step--direct .step__card p { margin: 0; font-family: var(--font-serif); font-size: 16px; line-height: 1.55; }
+    .step--direct .step__card p + p { margin-top: 6px; color: var(--ink-2); }
+    .tag { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+    .tag--blue { background: var(--blue); color: var(--ink); }
+    .tag--peach { background: var(--peach); color: var(--ink); }
+    .tag--ink { background: var(--ink); color: var(--white); }
+    .tag--muted { background: var(--lavender); color: var(--ink-2); }
+    .thinking { display: flex; align-items: center; gap: 10px; padding: 0 24px 22px; font-family: var(--font-serif); font-size: 15px; font-style: italic; color: var(--ink-3); }
+    .thinking__dots { display: inline-flex; gap: 4px; }
+    .thinking__dots span { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); animation: blink 1.2s ease-in-out infinite; }
+    .thinking__dots span:nth-child(2) { animation-delay: 0.2s; }
+    .thinking__dots span:nth-child(3) { animation-delay: 0.4s; }
+    .trace-empty { padding: 16px 24px 30px; font-size: 14.5px; color: var(--ink-3); }
+    .trace-empty p { margin: 0 0 14px; font-family: var(--font-serif); font-size: 16px; font-style: italic; }
+    .legend { display: grid; gap: 10px; }
+    .legend__item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; line-height: 1.5; }
+    .legend__item em { font-style: normal; font-weight: 600; color: var(--ink-2); }
+
+    .footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; padding: 28px 0 48px; font-size: 13px; color: var(--ink-3); }
+    .footer code { color: var(--ink-2); }
+
+    @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    @keyframes blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+    @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+    @media (max-width: 1023px) {
+      .grid { grid-template-columns: minmax(0, 1fr); }
+      .site-header { flex-direction: column; align-items: flex-start; gap: 20px; padding-top: 40px; }
+    }
+    @media (max-width: 640px) {
+      .wrap, .banner { width: calc(100% - 32px); }
+      .prompt-actions { flex-direction: column; align-items: stretch; }
+      .prompt-buttons { justify-content: flex-end; }
+      .hint { text-align: center; }
+      .panel__head { flex-direction: column; align-items: flex-start; gap: 8px; }
+      .panel__meta { justify-content: flex-start; text-align: left; }
+      .step { grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
+      .step__num { width: 28px; height: 28px; font-size: 12px; }
+      .step:not(:last-child)::before { left: 13px; top: 30px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .reveal, .step { opacity: 1; transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+  <header class="wrap site-header">
+    <div>
+      <p class="eyebrow">LangChain · FastAPI · two tools, one agent</p>
+      <h1>Chain of Thought</h1>
+      <p class="lede">A LangChain agent that decides for itself when to calculate, when to search the web, and when to simply answer — with every step of its reasoning on display.</p>
+    </div>
+    <div class="status" aria-live="polite">
+      <span id="status-dot" class="dot dot--checking"></span>
+      <span id="status-text">Checking backend…</span>
+      <span id="model-badge" class="model-badge hidden"></span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="prompt-form" class="prompt-bar" autocomplete="off">
+      <label class="sr-only" for="prompt">Prompt</label>
+      <textarea id="prompt" rows="2" placeholder="Ask anything — a greeting, a huge multiplication, a current fact, or a question that needs both search and arithmetic…"></textarea>
+      <div class="prompt-actions">
+        <span class="hint">Enter to run · Shift + Enter for a new line</span>
+        <div class="prompt-buttons">
+          <button type="button" id="stop-btn" class="btn btn--ghost hidden">Stop</button>
+          <button type="submit" id="run-btn" class="btn btn--primary">
+            <span>Run agent</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg>
+          </button>
+        </div>
+      </div>
+    </form>
+
+    <div id="examples" class="examples" aria-label="Example prompts"></div>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="answer-title">
+        <div class="panel__head">
+          <h2 id="answer-title" class="panel__title">Final Answer</h2>
+          <div id="answer-meta" class="panel__meta" aria-live="polite"></div>
+        </div>
+        <div id="answer-body" class="answer-body answer-body--empty">
+          <p><strong>No answer yet.</strong></p>
+          <p>Type a prompt above and the agent's final answer will appear here, written by the model after it has finished reasoning.</p>
+        </div>
+      </section>
+
+      <section class="panel trace-panel" aria-labelledby="trace-title">
+        <div class="panel__head">
+          <h2 id="trace-title" class="panel__title">Reasoning &amp; Tool Trace</h2>
+          <div class="panel__meta">
+            <span id="multi-badge" class="badge badge--peach hidden">Multi-step</span>
+            <span id="trace-meta" aria-live="polite"></span>
+          </div>
+        </div>
+        <div id="progress" class="progress" aria-hidden="true"><div class="progress__bar"></div></div>
+        <ol id="trace-list" class="trace-list" aria-live="polite"></ol>
+        <div id="thinking" class="thinking hidden">
+          <span id="thinking-text">Agent is thinking</span>
+          <span class="thinking__dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div id="trace-empty" class="trace-empty">
+          <p>Every decision the agent makes will be listed here, in order.</p>
+          <div class="legend">
+            <div class="legend__item"><span class="tag tag--blue">Tool call</span><span>Which tool it chose and <em>why</em>, plus the exact input it passed.</span></div>
+            <div class="legend__item"><span class="tag tag--muted">Tool result</span><span>The raw output the tool returned — or a clean error if something went wrong.</span></div>
+            <div class="legend__item"><span class="tag tag--ink">Direct answer</span><span>Shown when the agent needed no tools at all.</span></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrap footer">
+    <span>Tools: <code>calculator</code> (exact, AST-based) · <code>web_search</code> (live DuckDuckGo results)</span>
+    <span>Agent: LangChain tool-calling loop · Server: FastAPI</span>
+  </footer>
+
+  <script>
+    (() => {
+      "use strict";
+      const API_BASE = "";
+      const $ = (selector, root = document) => root.querySelector(selector);
+
+      const els = {
+        banner: $("#banner"), statusDot: $("#status-dot"), statusText: $("#status-text"), modelBadge: $("#model-badge"),
+        form: $("#prompt-form"), prompt: $("#prompt"), runBtn: $("#run-btn"), stopBtn: $("#stop-btn"), examples: $("#examples"),
+        answerBody: $("#answer-body"), answerMeta: $("#answer-meta"),
+        traceList: $("#trace-list"), traceEmpty: $("#trace-empty"), traceMeta: $("#trace-meta"), multiBadge: $("#multi-badge"),
+        thinking: $("#thinking"), thinkingText: $("#thinking-text"), progress: $("#progress"),
+      };
+
+      const state = {
+        connected: false, ready: false, model: "", demo: false, running: false, cancelRequested: false, controller: null,
+        startedAt: 0, steps: 0, toolCounts: {}, errors: 0,
+      };
+
+      const EXAMPLES = [
+        { label: "Direct answer", tag: "No tool", tone: "ink", text: "Explain the difference between weather and climate in two sentences." },
+        { label: "Large arithmetic", tag: "Calculator", tone: "blue", text: "What is 98,765,432 × 43,210,987? Give the exact result." },
+        { label: "Search, then calculate", tag: "Multi-step", tone: "peach", text: "Find the current USD to EUR exchange rate, then convert 2,500 US dollars to euros." },
+        { label: "Divide by zero", tag: "Tool failure", tone: "peach", text: "Use the calculator to divide 123,456,789 by 0, then explain the result." },
+      ];
+
+      const DEFAULT_WHY = {
+        calculator: "The request needs exact arithmetic, so the agent hands the numbers to the calculator instead of estimating.",
+        web_search: "The answer depends on current information, so the agent looks it up on the live web.",
+      };
+
+      const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+      const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+      /* ---------- backend status ---------- */
+      function setStatus(mode) {
+        const presets = {
+          checking: { dot: "dot--checking", text: "Checking backend…", badge: "" },
+          live: { dot: "dot--live", text: "Live agent connected", badge: state.model },
+          nokey: { dot: "dot--warn", text: "Backend running · API key missing", badge: state.model },
+          offline: { dot: "dot--warn", text: "Offline demo · backend not connected", badge: "simulated" },
+        };
+        const preset = presets[mode] || presets.offline;
+        els.statusDot.className = `dot ${preset.dot}`;
+        els.statusText.textContent = preset.text;
+        els.modelBadge.textContent = preset.badge;
+        els.modelBadge.classList.toggle("hidden", !preset.badge);
+        const banners = {
+          nokey: "<b>API key missing.</b> The backend is running, but <code>OPENAI_API_KEY</code> is not set. Copy <code>.env.example</code> to <code>.env</code>, add your key and restart the server.",
+          offline: "<b>Offline demo.</b> The FastAPI backend is not connected, so prompts are answered with a <em>simulated</em> trace that shows how the interface works. To run the real LangChain agent: <code>pip install -r requirements.txt</code>, add <code>OPENAI_API_KEY</code> to <code>.env</code>, then run <code>uvicorn app:app --reload</code>.",
+        };
+        els.banner.innerHTML = banners[mode] || "";
+        els.banner.classList.toggle("hidden", !banners[mode]);
+      }
+
+      async function checkBackend() {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        try {
+          const response = await fetch(`${API_BASE}/api/health`, { signal: controller.signal, cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          state.connected = true;
+          state.ready = Boolean(data.ready);
+          state.model = data.model || "gpt-4o-mini";
+          setStatus(state.ready ? "live" : "nokey");
+        } catch (err) {
+          if (err && err.name === "AbortError") throw err;
+          state.connected = false;
+          setStatus("offline");
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      /* ---------- prompt bar ---------- */
+      function renderExamples() {
+        const label = document.createElement("span");
+        label.className = "examples__label";
+        label.textContent = "Try a test prompt";
+        els.examples.appendChild(label);
+        EXAMPLES.forEach((example) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "chip";
+          button.title = example.text;
+          button.innerHTML = `<span>${esc(example.label)}</span><span class="chip__tag chip__tag--${example.tone}">${esc(example.tag)}</span>`;
+          button.addEventListener("click", () => {
+            els.prompt.value = example.text;
+            resizePrompt();
+            els.form.requestSubmit();
+          });
+          els.examples.appendChild(button);
+        });
+      }
+
+      function resizePrompt() {
+        els.prompt.style.height = "auto";
+        els.prompt.style.height = `${Math.min(els.prompt.scrollHeight, 200)}px`;
+      }
+
+      /* ---------- run lifecycle ---------- */
+      async function runPrompt(prompt) {
+        if (state.running) return;
+        prompt = prompt.trim();
+        if (!prompt) return;
+        state.running = true;
+        state.cancelRequested = false;
+        state.controller = new AbortController();
+        state.startedAt = performance.now();
+        state.steps = 0;
+        state.toolCounts = {};
+        state.errors = 0;
+        state.runError = false;
+        state.demo = !state.connected;
+        setRunningUI(true);
+        resetOutputs();
+        try {
+          if (state.connected) await streamRun(prompt);
+          else await simulateRun(prompt);
+        } catch (err) {
+          if (err && err.cancelled) showError("Run stopped", "The run was cancelled before the agent finished. The steps above are what it had completed so far.");
+          else showError("Something went wrong", (err && err.message) || String(err));
+        } finally {
+          setRunningUI(false);
+          state.running = false;
+          state.controller = null;
+        }
+      }
+
+      function setRunningUI(on) {
+        els.runBtn.classList.toggle("hidden", on);
+        els.stopBtn.classList.toggle("hidden", !on);
+        els.progress.classList.toggle("progress--on", on);
+        els.examples.querySelectorAll("button").forEach((button) => { button.disabled = on; });
+        if (on) setThinking("Agent is thinking");
+        else hideThinking();
+      }
+
+      function resetOutputs() {
+        els.answerBody.className = "answer-body answer-body--empty";
+        els.answerBody.innerHTML = "<p>Waiting for the agent…</p>";
+        els.answerMeta.textContent = state.demo ? "Simulated run…" : `Running on ${state.model}…`;
+        els.traceList.innerHTML = "";
+        els.traceEmpty.classList.add("hidden");
+        els.multiBadge.classList.add("hidden");
+        els.traceMeta.textContent = "";
+      }
+
+      function setThinking(text) { els.thinkingText.textContent = text; els.thinking.classList.remove("hidden"); }
+      function hideThinking() { els.thinking.classList.add("hidden"); }
+
+      function handleEvent(event) {
+        switch (event.type) {
+          case "run_started":
+            if (event.model) { state.model = event.model; els.answerMeta.textContent = `Running on ${event.model}…`; }
+            break;
+          case "tool_call": addToolStep(event); break;
+          case "tool_result": completeToolStep(event); break;
+          case "answer": if (event.content) renderAnswer(event.content); break;
+          case "error": showError("The agent ran into a problem", event.message); break;
+          case "done": finish(event); break;
+          default: break;
+        }
+      }
+
+      /* ---------- trace rendering ---------- */
+      function addToolStep(event) {
+        state.steps += 1;
+        state.toolCounts[event.tool] = (state.toolCounts[event.tool] || 0) + 1;
+        els.traceEmpty.classList.add("hidden");
+        hideThinking();
+        const why = event.thought && event.thought.trim()
+          ? event.thought.trim()
+          : DEFAULT_WHY[event.tool] || `The agent selected “${event.tool}” because the task needs something it cannot produce reliably on its own.`;
+        const item = document.createElement("li");
+        item.className = "step step--running";
+        item.dataset.id = event.id;
+        item.innerHTML = `
+          <div class="step__rail"><span class="step__num">${state.steps}</span></div>
+          <div class="step__card">
+            <div class="step__head">
+              <span class="tag tag--blue" data-role="tag">Tool call</span>
+              <code class="step__tool">${esc(event.tool)}</code>
+              <span class="step__status" data-role="status">Running</span>
+            </div>
+            <p class="step__why"><span class="step__label step__label--inline">Why</span>${esc(why)}</p>
+            <div class="step__field"><span class="step__label">Input</span><pre class="step__code">${esc(event.input)}</pre></div>
+            <div class="step__field" data-role="output-wrap" hidden>
+              <span class="step__label" data-role="output-label">Output</span>
+              <pre class="step__code step__code--output" data-role="output"></pre>
+            </div>
+          </div>`;
+        els.traceList.appendChild(item);
+        updateTraceMeta();
+      }
+
+      function completeToolStep(event) {
+        let item = els.traceList.querySelector(`.step[data-id="${CSS.escape(String(event.id))}"]`);
+        if (!item) {
+          addToolStep({ id: event.id, tool: event.tool, input: "(the input was not captured)", thought: "" });
+          item = els.traceList.lastElementChild;
+        }
+        item.classList.remove("step--running");
+        item.classList.add(event.is_error ? "step--error" : "step--done");
+        const tag = $('[data-role="tag"]', item);
+        tag.textContent = event.is_error ? "Tool error" : "Tool result";
+        tag.className = `tag ${event.is_error ? "tag--peach" : "tag--blue"}`;
+        const status = $('[data-role="status"]', item);
+        status.textContent = event.is_error
+          ? "Returned an error"
+          : `Done${event.elapsed_ms != null ? ` in ${(event.elapsed_ms / 1000).toFixed(2)} s` : ""}`;
+        $('[data-role="output-wrap"]', item).hidden = false;
+        $('[data-role="output-label"]', item).textContent = event.is_error ? "Output (error handed back to the agent)" : "Output";
+        $('[data-role="output"]', item).textContent = event.output;
+        if (event.is_error) state.errors += 1;
+        setThinking("Agent is reviewing the result");
+        updateTraceMeta();
+      }
+
+      function addDirectStep() {
+        els.traceEmpty.classList.add("hidden");
+        const item = document.createElement("li");
+        item.className = "step step--direct";
+        item.innerHTML = `
+          <div class="step__rail"><span class="step__num">1</span></div>
+          <div class="step__card">
+            <div class="step__head"><span class="tag tag--ink">Direct answer</span><span class="step__status">No tool invoked</span></div>
+            <p>Answered directly (no tools used).</p>
+            <p>The agent judged this to be a greeting, general knowledge or an explanation it already knows well, so neither the calculator nor the web search was needed.</p>
+          </div>`;
+        els.traceList.appendChild(item);
+      }
+
+      function updateTraceMeta() {
+        const parts = Object.entries(state.toolCounts).map(([tool, count]) => `${tool}${count > 1 ? ` ×${count}` : ""}`);
+        els.traceMeta.textContent = parts.length ? `${plural(state.steps, "tool call")} · ${parts.join(" · ")}` : "";
+        els.multiBadge.classList.toggle("hidden", state.steps < 2);
+      }
+
+      function finish(event) {
+        hideThinking();
+        state.steps = event.steps != null ? event.steps : state.steps;
+        state.toolCounts = event.tool_counts || state.toolCounts;
+        if (event.direct_answer && state.errors === 0) addDirectStep();
+        updateTraceMeta();
+        if (event.direct_answer) els.traceMeta.textContent = "0 tool calls";
+        if (state.steps === 0 && !event.direct_answer) els.traceEmpty.classList.remove("hidden");
+        if (!state.runError) {
+          els.answerMeta.textContent = `${seconds(event.elapsed_ms != null ? event.elapsed_ms : performance.now() - state.startedAt)} · ${event.model || state.model}${state.demo ? " · simulated" : ""}`;
+        }
+        if (els.answerBody.classList.contains("answer-body--empty") && state.errors === 0) {
+          els.answerBody.className = "answer-body";
+          els.answerBody.innerHTML = "<p><em>No final answer was produced.</em></p>";
+        }
+      }
+
+      /* ---------- final answer rendering (small markdown subset) ---------- */
+      function inline(text) {
+        return esc(text)
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/(^|[\s(])_([^_]+)_(?=$|[\s).,;:!?])/g, "$1<em>$2</em>")
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      }
+
+      function formatAnswer(text) {
+        const blocks = [];
+        let list = null;
+        const flush = () => {
+          if (list) { blocks.push(`<${list.type}>${list.items.join("")}</${list.type}>`); list = null; }
+        };
+        text.split(/\r?\n/).forEach((rawLine) => {
+          const line = rawLine.trim();
+          if (!line) { flush(); return; }
+          const bullet = line.match(/^[-*•]\s+(.*)$/);
+          const numbered = line.match(/^\d+[.)]\s+(.*)$/);
+          const heading = line.match(/^#{1,6}\s+(.*)$/);
+          if (bullet || numbered) {
+            const type = bullet ? "ul" : "ol";
+            const content = (bullet || numbered)[1];
+            if (!list || list.type !== type) { flush(); list = { type, items: [] }; }
+            list.items.push(`<li>${inline(content)}</li>`);
+          } else if (heading) {
+            flush();
+            blocks.push(`<h3>${inline(heading[1])}</h3>`);
+          } else {
+            flush();
+            blocks.push(`<p>${inline(line)}</p>`);
+          }
+        });
+        flush();
+        return blocks.length ? blocks : ["<p></p>"];
+      }
+
+      function renderAnswer(text) {
+        hideThinking();
+        els.answerBody.className = "answer-body";
+        els.answerBody.innerHTML = formatAnswer(text).map((block) => `<div class="reveal">${block}</div>`).join("");
+        Array.from(els.answerBody.children).forEach((block, index) => { block.style.animationDelay = `${Math.min(index, 8) * 70}ms`; });
+        els.answerMeta.textContent = state.demo ? "Simulated answer" : `Answered by ${state.model}`;
+      }
+
+      function showError(title, message) {
+        hideThinking();
+        if (els.answerBody.classList.contains("answer-body--empty")) {
+          els.answerBody.className = "answer-body";
+          els.answerBody.innerHTML = "";
+        }
+        const box = document.createElement("div");
+        box.className = "error-box";
+        box.innerHTML = `<b>${esc(title)}.</b> ${esc(message)}`;
+        els.answerBody.prepend(box);
+        state.runError = true;
+        els.answerMeta.textContent = "Run ended with an error";
+      }
+
+      /* ---------- live run: NDJSON stream from FastAPI ---------- */
+      async function streamRun(prompt) {
+        const controller = state.controller;
+        try {
+          const response = await fetch(`${API_BASE}/api/agent/run`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt }), signal: controller.signal,
+          });
+          if (!response.ok) {
+            let detail = "";
+            try { const body = await response.json(); detail = body.detail || JSON.stringify(body); } catch (err) { detail = ""; }
+            throw new Error(`The server answered with HTTP ${response.status}${detail ? `: ${String(detail).slice(0, 200)}` : ""}`);
+          }
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let newline;
+            while ((newline = buffer.indexOf("\n")) >= 0) {
+              const line = buffer.slice(0, newline).trim();
+              buffer = buffer.slice(newline + 1);
+              if (!line) continue;
+              try { handleEvent(JSON.parse(line)); } catch (err) { /* ignore a malformed line */ }
+            }
+          }
+        } catch (err) {
+          if (err && err.name === "AbortError") throw { cancelled: true };
+          throw err;
+        }
+      }
+
+      /* ---------- offline simulation (only when the backend is unreachable) ---------- */
+      async function wait(ms) {
+        await sleep(ms);
+        if (state.cancelRequested) throw { cancelled: true };
+      }
+
+      async function simulateRun(prompt) {
+        const plan = planDemo(prompt);
+        handleEvent({ type: "run_started", model: "offline-demo" });
+        await wait(800 + Math.random() * 500);
+        let index = 0;
+        for (const step of plan.steps) {
+          index += 1;
+          const id = `demo_${index}`;
+          handleEvent({ type: "tool_call", id, tool: step.tool, input: JSON.stringify(step.args), thought: step.thought });
+          await wait(step.tool === "web_search" ? 1100 : 450);
+          handleEvent({ type: "tool_result", id, tool: step.tool, output: step.output, is_error: step.isError, elapsed_ms: step.tool === "web_search" ? 860 : 310 });
+        }
+        await wait(650);
+        handleEvent({ type: "answer", content: plan.answer });
+        const toolsUsed = plan.steps.map((step) => step.tool);
+        handleEvent({
+          type: "done", steps: plan.steps.length, tools_used: toolsUsed,
+          tool_counts: toolsUsed.reduce((acc, tool) => ({ ...acc, [tool]: (acc[tool] || 0) + 1 }), {}),
+          direct_answer: plan.steps.length === 0, elapsed_ms: Math.round(performance.now() - state.startedAt), model: "offline-demo",
+        });
+      }
+
+      function safeEval(expression) {
+        const source = expression.replace(/\^/g, "**");
+        if (!/^[\d\s+\-*/().,%]+$/.test(source)) {
+          return { output: `Error: invalid mathematical syntax in '${expression}'. Send only numbers, operators and supported functions.`, isError: true };
+        }
+        try {
+          const value = Function('"use strict"; return (' + source + ");")();
+          if (typeof value !== "number" || Number.isNaN(value)) return { output: "Error: the result is not a finite number.", isError: true };
+          if (!Number.isFinite(value)) {
+            return { output: "Error: division by zero. The expression divides (or takes modulo) by zero, so it has no defined result. Retry with a non-zero divisor.", isError: true };
+          }
+          return { output: String(parseFloat(value.toPrecision(12))), isError: false };
+        } catch (err) {
+          return { output: `Error: could not evaluate the expression (${err.message}).`, isError: true };
+        }
+      }
+
+      function extractExpression(prompt) {
+        const normalised = prompt
+          .replace(/(\d)\s*[x×]\s*(?=\d)/gi, "$1 * ")
+          .replace(/÷/g, "/")
+          .replace(/−/g, "-")
+          .replace(/\b(?:times|multiplied by)\b/gi, "*")
+          .replace(/\bdivided by\b/gi, "/")
+          .replace(/\bdivide\b/gi, "")
+          .replace(/\bby\b/gi, "/")
+          .replace(/\bplus\b/gi, "+")
+          .replace(/\bminus\b/gi, "-");
+        const candidates = normalised.match(/[(\d][\d\s.,+\-*/^%()]*[\d)]/g) || [];
+        let best = null;
+        candidates.forEach((candidate) => {
+          const compact = candidate.replace(/(?<=\d),(?=\d)/g, "").replace(/[.,\s]+$/, "").trim();
+          const numbers = (compact.match(/\d+(?:\.\d+)?/g) || []).length;
+          const hasOperator = /[+*/^%]|(?<!^)-/.test(compact);
+          if (numbers >= 2 && hasOperator && (!best || compact.length > best.length)) best = compact;
+        });
+        return best;
+      }
+
+      function simulatedFigure(prompt) {
+        if (/exchange|eur|euro|convert|currency|usd/i.test(prompt)) return { value: "0.92", label: "1 USD = 0.92 EUR (simulated rate)" };
+        if (/population|people|world/i.test(prompt)) return { value: "8200000000", label: "World population: 8,200,000,000 (simulated estimate)" };
+        return { value: "1234", label: "Simulated figure: 1,234" };
+      }
+
+      function simulatedResults(query, prompt) {
+        const figure = simulatedFigure(prompt);
+        return [
+          "Simulated search results (offline demo -- the live agent returns real DuckDuckGo results here):",
+          `1. ${query} -- overview`,
+          "   This snippet stands in for a real search result. The live agent would read it, pick the relevant figure and cite the source.",
+          "   Source: https://en.wikipedia.org/wiki/Main_Page",
+          `2. ${query} -- latest figures and news`,
+          `   ${figure.label}.`,
+          "   Source: https://www.reuters.com",
+          `3. ${query} -- official statistics`,
+          "   Another stand-in snippet. Numbers here are placeholders, not real data.",
+          "   Source: https://data.worldbank.org",
+        ].join("\n");
+      }
+
+      function demoAnswer(steps, greeting) {
+        const calc = steps.find((step) => step.tool === "calculator");
+        const search = steps.find((step) => step.tool === "web_search");
+        if (!steps.length) {
+          return greeting
+            ? "Hello! This is the offline demo of the agent, so the reply is simulated. The live agent answers a greeting directly, with no calculator or web search -- exactly as the trace shows."
+            : "The live agent would answer this from its own knowledge. It is general knowledge or an explanation, so neither the calculator nor the web search is needed. (This reply is a simulated offline placeholder.)";
+        }
+        if (calc && calc.isError) {
+          const reason = calc.output.replace(/^Error:\s*/, "");
+          const hint = /\/\s*0\s*$/.test(calc.args.expression) ? "Try the same calculation with a non-zero divisor." : "Try rephrasing the expression.";
+          return `The calculator reported an error for **${calc.args.expression}**: ${reason}\n\nNothing crashed -- the tool handed the problem back to the agent, which explains it to you in plain language instead. ${hint}`;
+        }
+        if (search && calc) {
+          return `I searched the web for "${search.args.query}" and then asked the calculator to evaluate **${calc.args.expression} = ${calc.output}**.\n\nThis is a simulated offline run: the search snippets and the figure are placeholders, not live data. Start the FastAPI server to get real results.`;
+        }
+        if (calc) return `The calculator evaluated **${calc.args.expression} = ${calc.output}**. (Offline demo -- the live agent returns the exact result in the same way.)`;
+        return `I searched the web for "${search.args.query}". The live agent would summarise the top results here and cite their sources; this offline demo only shows the simulated result list in the trace.`;
+      }
+
+      function planDemo(prompt) {
+        const greeting = /^\s*(hi|hello|hey|good (morning|afternoon|evening)|how are you|thanks|thank you|what can you do|who are you)\b/i.test(prompt);
+        const searchVerb = /^\s*(please\s+)?(can you\s+)?(search|find|look up)\b/i.test(prompt);
+        const timeCue = /\b(current|latest|today|now|recent|news|price|prices|rate|rates|exchange|convert|population|president|prime minister|who (is|was|won)|score|stock|gdp|unemployment|temperature|champion|release|2023|2024|2025|2026)\b/i.test(prompt);
+        const needsSearch = !greeting && (searchVerb || (timeCue && !/^\s*explain\b/i.test(prompt)));
+        let expression = greeting ? null : extractExpression(prompt);
+        let calcThought = needsSearch
+          ? "Now that I have a current figure, I'll let the calculator do the exact arithmetic."
+          : "The request needs exact arithmetic, so I'll pass the numbers to the calculator.";
+        const steps = [];
+        if (needsSearch) {
+          const query = prompt
+            .replace(/^\s*(please\s+)?(can you\s+)?(search( the web)?( for)?|find|look up)\s*/i, "")
+            .replace(/[?.!]+$/, "").trim().slice(0, 90) || prompt.slice(0, 90);
+          steps.push({
+            tool: "web_search", args: { query },
+            thought: expression ? "The question needs a current figure, so I'll look it up first and then do the arithmetic." : "The answer depends on current information, so I'll look it up on the web.",
+            output: simulatedResults(query, prompt),
+          });
+          if (!expression && /\b(calculate|compute|multiply|divide|convert|how many|per)\b/i.test(prompt)) {
+            const figure = simulatedFigure(prompt);
+            const amount = (prompt.match(/(\d[\d,]*(?:\.\d+)?)/) || [])[1];
+            const operand = amount ? amount.replace(/,/g, "") : "2";
+            expression = `${figure.value} * ${operand}`;
+            calcThought = `The search result gives ${figure.label}, so I'll multiply it by ${operand}.`;
+          }
+        }
+        if (expression) {
+          const result = safeEval(expression);
+          steps.push({ tool: "calculator", args: { expression }, thought: calcThought, output: result.output, isError: result.isError });
+        }
+        return { steps, answer: demoAnswer(steps, greeting) };
+      }
+
+      /* ---------- wiring ---------- */
+      function init() {
+        renderExamples();
+        setStatus("checking");
+        checkBackend().catch(() => setStatus("offline"));
+        els.form.addEventListener("submit", (event) => { event.preventDefault(); runPrompt(els.prompt.value); });
+        els.stopBtn.addEventListener("click", () => { state.cancelRequested = true; if (state.controller) state.controller.abort(); });
+        els.prompt.addEventListener("input", resizePrompt);
+        els.prompt.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); els.form.requestSubmit(); }
+        });
+        resizePrompt();
+      }
+      init();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+langchain>=1.0,<2.0
+langchain-openai>=1.0,<2.0
+langchain-core>=1.0,<2.0
+# Live web search: the maintained successor of duckduckgo-search (same library,
+# renamed in 2025). The older `duckduckgo-search` package also works with this code.
+ddgs>=9.0
+python-dotenv>=1.0
