@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Iterator
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from agent import run_agent
+from agent import model_name, resolve_llm_config, run_agent
 
 load_dotenv()
 
@@ -31,25 +31,28 @@ class RunRequest(BaseModel):
 
 
 @app.get("/api/health")
-def health() -> dict:
+def health(http_request: Request) -> dict:
     """Lets the frontend know whether the live agent is available."""
+    oidc_token = http_request.headers.get("x-vercel-oidc-token")
+    config = resolve_llm_config(oidc_token)
     return {
         "status": "ok",
-        "ready": bool(os.getenv("OPENAI_API_KEY")),
-        "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        "ready": config is not None,
+        "model": config["model"] if config else model_name(oidc_token),
     }
 
 
 @app.post("/api/agent/run")
-def run(request: RunRequest) -> StreamingResponse:
+def run(request: RunRequest, http_request: Request) -> StreamingResponse:
     """Stream trace events (one JSON object per line) for a single agent run."""
     prompt = request.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="The prompt is empty.")
+    oidc_token = http_request.headers.get("x-vercel-oidc-token")
 
     def event_stream() -> Iterator[str]:
         try:
-            for event in run_agent(prompt):
+            for event in run_agent(prompt, oidc_token=oidc_token):
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         except Exception as exc:  # defensive: never leave the client hanging without a message
             yield json.dumps(

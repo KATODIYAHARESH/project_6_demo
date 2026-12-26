@@ -23,6 +23,8 @@ from tools import calculator, web_search
 
 TOOLS = [calculator, web_search]
 DEFAULT_MODEL = "gpt-4o-mini"
+DEFAULT_GATEWAY_MODEL = "openai/gpt-4o-mini"
+AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1"
 RECURSION_LIMIT = 30  # each agent iteration uses two graph steps (model + tools)
 
 try:
@@ -48,21 +50,50 @@ Decide on your own how to answer each request:
 # ---------------------------------------------------------------------------
 # Construction
 # ---------------------------------------------------------------------------
-def model_name() -> str:
-    return os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
+def resolve_llm_config(oidc_token: Optional[str] = None) -> Optional[dict]:
+    """Resolve credentials for OpenAI/compatible API or Vercel AI Gateway."""
+    openai_key = os.getenv("OPENAI_API_KEY")
+    if openai_key:
+        return {
+            "api_key": openai_key,
+            "base_url": os.getenv("OPENAI_BASE_URL") or None,
+            "model": os.getenv("OPENAI_MODEL") or DEFAULT_MODEL,
+            "provider": "openai",
+        }
+
+    gateway_key = os.getenv("AI_GATEWAY_API_KEY") or oidc_token or os.getenv("VERCEL_OIDC_TOKEN")
+    if gateway_key:
+        gateway_model = os.getenv("AI_GATEWAY_MODEL") or os.getenv("OPENAI_MODEL") or DEFAULT_GATEWAY_MODEL
+        if "/" not in gateway_model:
+            gateway_model = f"openai/{gateway_model}"
+        return {
+            "api_key": gateway_key,
+            "base_url": AI_GATEWAY_BASE_URL,
+            "model": gateway_model,
+            "provider": "vercel-ai-gateway",
+        }
+
+    return None
 
 
-def build_model():
-    """Return the chat model, or None when no API key is configured."""
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
+def model_name(oidc_token: Optional[str] = None) -> str:
+    config = resolve_llm_config(oidc_token)
+    if config is not None:
+        return config["model"]
+    return os.getenv("AI_GATEWAY_MODEL") or os.getenv("OPENAI_MODEL") or DEFAULT_MODEL
+
+
+def build_model(oidc_token: Optional[str] = None):
+    """Return the chat model, or None when no API key or OIDC token is configured."""
+    config = resolve_llm_config(oidc_token)
+    if config is None:
         return None
     from langchain_openai import ChatOpenAI
 
     return ChatOpenAI(
-        model=model_name(),
-        api_key=api_key,
-        base_url=os.getenv("OPENAI_BASE_URL") or None,  # any OpenAI-compatible endpoint
+        model=config["model"],
+        api_key=config["api_key"],
+        base_url=config["base_url"],
         timeout=90,
         max_retries=1,
     )
@@ -90,9 +121,9 @@ def _build_legacy_agent(model):
     )
 
 
-def build_agent():
+def build_agent(oidc_token: Optional[str] = None):
     """Return a runnable agent, or None when the model is not configured."""
-    model = build_model()
+    model = build_model(oidc_token)
     if model is None:
         return None
     if _HAS_CREATE_AGENT:
@@ -172,7 +203,7 @@ def _events_for_message(message: BaseMessage, pending: Dict[str, dict], tools_us
     return events
 
 
-def _done_event(tools_used: List[str], started: float, failed: bool) -> dict:
+def _done_event(tools_used: List[str], started: float, failed: bool, active_model: str) -> dict:
     return {
         "type": "done",
         "steps": len(tools_used),
@@ -180,26 +211,30 @@ def _done_event(tools_used: List[str], started: float, failed: bool) -> dict:
         "tool_counts": dict(Counter(tools_used)),
         "direct_answer": not tools_used and not failed,
         "elapsed_ms": int((time.perf_counter() - started) * 1000),
-        "model": model_name(),
+        "model": active_model,
     }
 
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
-def run_agent(prompt: str) -> Iterator[dict]:
+def run_agent(prompt: str, oidc_token: Optional[str] = None) -> Iterator[dict]:
     """Run the agent on ``prompt`` and yield trace events as dictionaries."""
     started = time.perf_counter()
-    agent = build_agent()
+    active_model = model_name(oidc_token)
+    agent = build_agent(oidc_token)
     if agent is None:
         yield {
             "type": "error",
-            "message": "OPENAI_API_KEY is not set. Copy .env.example to .env, add your key and restart the server.",
+            "message": (
+                "No LLM credential is configured. Set OPENAI_API_KEY (or AI_GATEWAY_API_KEY / "
+                "VERCEL_OIDC_TOKEN for Vercel AI Gateway) and restart the server."
+            ),
         }
-        yield _done_event([], started, failed=True)
+        yield _done_event([], started, failed=True, active_model=active_model)
         return
 
-    yield {"type": "run_started", "model": model_name(), "prompt": prompt}
+    yield {"type": "run_started", "model": active_model, "prompt": prompt}
 
     tools_used: List[str] = []
     pending: Dict[str, dict] = {}
@@ -255,4 +290,4 @@ def run_agent(prompt: str) -> Iterator[dict]:
         yield {"type": "error", "message": error}
     if answer:
         yield {"type": "answer", "content": answer}
-    yield _done_event(tools_used, started, failed=error is not None)
+    yield _done_event(tools_used, started, failed=error is not None, active_model=active_model)
